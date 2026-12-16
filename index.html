@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#1a1f36" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Pretty Worms — 3D Clash Arena</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='18' cy='38' r='11' fill='%23ff8fb8'/%3E%3Ccircle cx='32' cy='32' r='13' fill='%23ffb3d1'/%3E%3Ccircle cx='46' cy='28' r='14' fill='%23ff6fa3'/%3E%3Ccircle cx='50' cy='24' r='3.5' fill='%23fff'/%3E%3Ccircle cx='51.5' cy='24' r='1.8' fill='%231e1b2e'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./css/styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="canvas-container"></div>
+  <div id="touch-stick-p1" class="touch-stick p1 hidden"><div class="touch-knob"></div></div>
+  <div id="touch-stick-p2" class="touch-stick p2 hidden"><div class="touch-knob"></div></div>
+  <div id="split-divider" class="split-divider hidden">
+    <span class="split-tag left">P1 · WASD / Touch</span>
+    <span class="split-tag right">P2 · Arrows / Touch</span>
+  </div>
+
+  <!-- MAIN MENU SCREEN -->
+  <div id="screen-menu" class="overlay-screen">
+    <div class="menu-card">
+      <div class="menu-header">
+        <div class="logo-badge">🐛 3D ARENA CLASH</div>
+        <h1>Pretty Worms</h1>
+        <p class="subtitle">Eat flowers, eggs &amp; burst orbs to grow. Break smaller worms, dodge bigger ones, and beat the Level Queen when time runs out!</p>
+      </div>
+
+      <div class="menu-controls-grid">
+        <div class="control-group">
+          <label>Mode</label>
+          <div class="mode-toggle">
+            <button id="btn-mode-1p" type="button" class="pill-btn active">1 Player (Touch / Mouse / Keys)</button>
+            <button id="btn-mode-2p" type="button" class="pill-btn">2P Split-Screen (Local)</button>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <label>Player 1 Worm Skin</label>
+          <div id="p1-skins" class="skin-row"></div>
+        </div>
+
+        <div id="p2-skin-row" class="control-group hidden">
+          <label>Player 2 Worm Skin</label>
+          <div id="p2-skins" class="skin-row"></div>
+        </div>
+      </div>
+
+      <div class="level-selector-section">
+        <div class="section-top">
+          <label>Select Level (50 Levels · 10 Biomes)</label>
+          <span class="legend-inline">🌸/🥚 +1 · 🔮 Burst Orb +1 · ⚡ Speed · 💎 Power 2×</span>
+        </div>
+        <div id="biome-tabs" class="biome-tabs"></div>
+        <div id="level-grid" class="level-grid"></div>
+      </div>
+
+      <div class="menu-footer">
+        <button id="btn-play" type="button" class="primary-cta">Play Selected Level</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- LIVE IN-GAME HUD -->
+  <div id="hud-overlay" class="hud-overlay hidden">
+    <!-- Top Center: Level, Countdown Timer, Queen Goal Bar -->
+    <div class="hud-top-center">
+      <div class="hud-meta-row">
+        <span id="hud-level-name" class="hud-level-pill">Lv 1 · Sunlit Meadow 1</span>
+        <span id="hud-timer" class="hud-timer">1:00</span>
+        <span id="hud-worms-count" class="hud-worms-pill">Worms: 6</span>
+      </div>
+      <div class="queen-progress-wrap">
+        <div class="queen-progress-label">
+          <span id="hud-queen-target">👑 Queen: 5 / 15</span>
+        </div>
+        <div class="queen-bar-track">
+          <div id="hud-queen-bar" class="queen-bar-fill" style="width: 33%"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Top Left: Player 1 Card -->
+    <div id="hud-p1-card" class="player-card p1-card">
+      <div class="pc-header">
+        <span class="pc-title">Player 1</span>
+        <span id="hud-p1-length" class="pc-length">Len 5</span>
+      </div>
+      <div id="hud-p1-score" class="pc-score">Score 0 · Breaks 0</div>
+      <div id="hud-p1-buffs" class="pc-buffs"></div>
+    </div>
+
+    <!-- Top Right: Controls + Leaderboard + Optional P2 Card -->
+    <div class="hud-top-right">
+      <div class="hud-action-btns">
+        <button id="btn-mute" type="button" class="icon-btn" title="Toggle Sound">🔊</button>
+        <button id="btn-pause" type="button" class="icon-btn" title="Pause (Esc)">⏸</button>
+      </div>
+      <div id="hud-p2-card" class="player-card p2-card hidden">
+        <div class="pc-header">
+          <span class="pc-title">Player 2</span>
+          <span id="hud-p2-length" class="pc-length">Len 5</span>
+        </div>
+        <div id="hud-p2-score" class="pc-score">Score 0 · Breaks 0</div>
+        <div id="hud-p2-buffs" class="pc-buffs"></div>
+      </div>
+      <div class="leaderboard-card">
+        <div class="lb-title">Arena Leaders</div>
+        <div id="hud-leaderboard" class="lb-list"></div>
+      </div>
+    </div>
+
+    <!-- Bottom Left: Minimap -->
+    <div class="hud-bottom-left">
+      <canvas id="hud-minimap" width="136" height="136"></canvas>
+    </div>
+
+    <!-- Bottom Right: Collectible Legend -->
+    <div class="hud-bottom-right">
+      <div class="hud-legend">
+        <span>🌸 Flower +1</span>
+        <span>🥚 Egg +1</span>
+        <span>🔮 Burst Orb +1</span>
+        <span>⚡ Speed</span>
+        <span>💎 Power 2×</span>
+      </div>
+    </div>
+
+    <!-- Center Toast Container -->
+    <div id="hud-toasts" class="hud-toasts"></div>
+  </div>
+
+  <!-- PAUSE MODAL -->
+  <div id="modal-pause" class="modal-backdrop hidden">
+    <div class="modal-card compact">
+      <h2>Game Paused</h2>
+      <p class="modal-sub">Take a breather! The arena is waiting.</p>
+      <div class="modal-actions">
+        <button id="btn-resume" type="button" class="primary-cta">Resume</button>
+        <button id="btn-pause-restart" type="button" class="secondary-btn">Restart Level</button>
+        <button id="btn-pause-menu" type="button" class="ghost-btn">Level Select</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- GAME OVER MODAL (1P Death) -->
+  <div id="modal-gameover" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-emoji">💥</div>
+      <h2>Worm Broken!</h2>
+      <p id="go-subtitle" class="modal-sub">You clashed into a bigger worm.</p>
+      <div id="go-stats" class="stats-grid"></div>
+      <div class="modal-actions">
+        <button id="btn-go-retry" type="button" class="primary-cta">Try Again</button>
+        <button id="btn-go-menu" type="button" class="secondary-btn">Level Select</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- QUEEN CLASH PASS/FAIL SHOWDOWN MODAL -->
+  <div id="modal-queen" class="modal-backdrop hidden">
+    <div class="modal-card queen-card">
+      <div class="logo-badge">⏱ TIME'S UP · FINAL SHOWDOWN</div>
+      <h2 id="queen-title">Level 1 — Queen Clash!</h2>
+
+      <div id="queen-stage" class="queen-stage">
+        <div class="queen-fighter left">
+          <div id="queen-player-name" class="fighter-name">You</div>
+          <div id="queen-player-worm" class="q-worm"></div>
+          <div id="queen-player-len" class="fighter-len">Length 18</div>
+        </div>
+
+        <div class="vs-burst">VS</div>
+
+        <div class="queen-fighter right">
+          <div id="queen-boss-name" class="fighter-name">👑 Meadow Queen Flora</div>
+          <div id="queen-boss-worm" class="q-worm"></div>
+          <div id="queen-boss-len" class="fighter-len">Length 15</div>
+        </div>
+      </div>
+
+      <div id="queen-result-banner" class="queen-result pending">Clashing with the Level Queen...</div>
+      <div id="queen-stats" class="stats-grid"></div>
+
+      <div class="modal-actions">
+        <button id="btn-queen-next" type="button" class="primary-cta hidden">Next Level →</button>
+        <button id="btn-queen-retry" type="button" class="secondary-btn">Replay Level</button>
+        <button id="btn-queen-menu" type="button" class="ghost-btn">Level Select</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>

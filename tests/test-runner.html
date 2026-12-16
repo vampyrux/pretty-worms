@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Pretty Worms — Automated Unit Tests</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #121526; color: #f8fafc; padding: 24px; max-width: 820px; margin: 0 auto; }
+    h1 { margin-bottom: 12px; }
+    #summary { font-size: 1.2rem; font-weight: 800; padding: 12px 16px; border-radius: 12px; margin-bottom: 16px; }
+    #summary.pass { background: rgba(74, 222, 128, 0.2); border: 1px solid #4ade80; color: #bbf7d0; }
+    #summary.fail { background: rgba(244, 63, 94, 0.2); border: 1px solid #fb7185; color: #fecdd3; }
+    .test-row { padding: 8px 12px; margin-bottom: 6px; border-radius: 8px; background: rgba(255,255,255,0.06); }
+    .test-row.pass { border-left: 4px solid #4ade80; }
+    .test-row.fail { border-left: 4px solid #fb7185; }
+  </style>
+</head>
+<body>
+  <h1>Pretty Worms — Simulation Test Suite</h1>
+  <div id="summary">Running tests...</div>
+  <div id="results"></div>
+
+  <script type="module">
+    import { LEVELS, BIOMES, TOTAL_LEVELS } from '../js/config/levels.js';
+    import { INITIAL_LENGTH, SPEED_BOOST_DURATION, POWER_SURGE_DURATION } from '../js/engine/Worm.js';
+    import { Simulation, PLAYER_RESPAWN_DELAY } from '../js/engine/Simulation.js';
+
+    const resultsEl = document.getElementById('results');
+    const summaryEl = document.getElementById('summary');
+    let passed = 0;
+    let failed = 0;
+
+    function assert(cond, msg) {
+      if (!cond) throw new Error(msg || 'Assertion failed');
+    }
+
+    function test(name, fn) {
+      const row = document.createElement('div');
+      try {
+        fn();
+        passed++;
+        row.className = 'test-row pass';
+        row.textContent = `PASS: ${name}`;
+      } catch (err) {
+        failed++;
+        row.className = 'test-row fail';
+        row.textContent = `FAIL: ${name} — ${err.message}`;
+      }
+      resultsEl.appendChild(row);
+    }
+
+    test('50 levels generated across 10 biomes with valid Queen targets & timers', () => {
+      assert(TOTAL_LEVELS === 50, `Expected 50 levels, got ${TOTAL_LEVELS}`);
+      assert(BIOMES.length === 10, `Expected 10 biomes, got ${BIOMES.length}`);
+      assert(LEVELS[0].queenLength === 15, `Level 1 Queen should be 15, got ${LEVELS[0].queenLength}`);
+      for (const lv of LEVELS) {
+        assert(lv.durationSeconds >= 60, `Lv ${lv.number} duration too short`);
+        assert(lv.minWorms >= 6, `Lv ${lv.number} minWorms < 6`);
+        assert(lv.queenLength >= 15, `Lv ${lv.number} queenLength < 15`);
+      }
+    });
+
+    test('All worms (players and bots) start at length 5', () => {
+      const sim = new Simulation({ levelNumber: 1, playerCount: 2 });
+      assert(sim.worms.length >= sim.level.minWorms, 'Below minWorms on init');
+      for (const w of sim.worms) {
+        assert(w.length === INITIAL_LENGTH && w.length === 5, `Worm ${w.name} started at ${w.length}`);
+      }
+    });
+
+    test('Eating a flower, egg, or burst orb grows worm by +1 each', () => {
+      const sim = new Simulation({ levelNumber: 1, playerCount: 1 });
+      const p1 = sim.players[0];
+      p1.spawnShieldTimer = 0;
+      sim.items = [
+        { id: 9001, type: 'flower', x: p1.x, z: p1.z, active: true, phase: 0, ttl: null },
+      ];
+      sim.step(0.016);
+      assert(p1.length === 6, `Expected 6 after flower, got ${p1.length}`);
+
+      sim.items.push({ id: 9002, type: 'egg', x: p1.x, z: p1.z, active: true, phase: 0, ttl: null });
+      sim.step(0.016);
+      assert(p1.length === 7, `Expected 7 after egg, got ${p1.length}`);
+
+      sim.items.push({ id: 9003, type: 'burst', x: p1.x, z: p1.z, active: true, phase: 0, color: '#ff77aa', ttl: 20 });
+      sim.step(0.016);
+      assert(p1.length === 8, `Expected 8 after burst orb, got ${p1.length}`);
+    });
+
+    test('Speed Boost increases speed and expires cleanly', () => {
+      const sim = new Simulation({ levelNumber: 1, playerCount: 1 });
+      const p1 = sim.players[0];
+      const baseSpeed = p1.getSpeed();
+      p1.activateSpeedBoost();
+      assert(p1.getSpeed() > baseSpeed * 1.5, 'Speed boost did not increase speed');
+      for (let i = 0; i < Math.ceil((SPEED_BOOST_DURATION + 0.5) / 0.05); i++) {
+        p1.update(0.05, sim.level.arenaRadius, []);
+      }
+      assert(p1.speedTimer === 0, 'Speed timer did not expire');
+      assert(Math.abs(p1.getSpeed() - baseSpeed) < 0.01, 'Speed did not return to base');
+    });
+
+    test('Power Surge multiplies clash power by exactly 2x (beats <2x, loses to >2x)', () => {
+      const sim = new Simulation({ levelNumber: 1, playerCount: 1 });
+      const p1 = sim.players[0];
+      p1.grow(5); // length 10
+      assert(p1.getEffectivePower() === 10, 'Normal power should equal length');
+      p1.activatePowerSurge();
+      assert(p1.getEffectivePower() === 20, `Expected 20 with Power Surge, got ${p1.getEffectivePower()}`);
+
+      // Test beating length 18 bot
+      const bot18 = sim.worms.find((w) => !w.isPlayer);
+      bot18.grow(13); // length 18
+      p1.spawnShieldTimer = 0;
+      bot18.spawnShieldTimer = 0;
+      bot18.x = p1.x;
+      bot18.z = p1.z;
+      bot18.segments[0].x = p1.x;
+      bot18.segments[0].z = p1.z;
+      sim._processClashes();
+      assert(p1.alive && !bot18.alive, 'Powered length-10 (eff 20) should break length-18 bot');
+
+      // Test losing to length 22 bot
+      const bot22 = sim.spawnBot();
+      bot22.grow(17); // length 22
+      bot22.spawnShieldTimer = 0;
+      bot22.x = p1.x;
+      bot22.z = p1.z;
+      bot22.segments[0].x = p1.x;
+      bot22.segments[0].z = p1.z;
+      sim._processClashes();
+      assert(!p1.alive && bot22.alive, 'Powered length-10 (eff 20) must lose to length-22 bot');
+      assert(sim.status === 'game_over', '1P death should set status to game_over');
+    });
+
+    test('Breaking a worm drops distinct colored burst spheres (not standard eggs)', () => {
+      const sim = new Simulation({ levelNumber: 1, playerCount: 1 });
+      sim.items = [];
+      const p1 = sim.players[0];
+      const bot = sim.worms.find((w) => !w.isPlayer);
+      p1.grow(6); // length 11 vs bot length 5
+      p1.spawnShieldTimer = 0;
+      bot.spawnShieldTimer = 0;
+      bot.x = p1.x;
+      bot.z = p1.z;
+      sim._processClashes();
+      assert(!bot.alive, 'Smaller bot should be broken');
+      const bursts = sim.items.filter((it) => it.type === 'burst');
+      assert(bursts.length > 0, 'Expected burst spheres to spawn');
+      assert(bursts[0].color === bot.skin.burstColor, 'Burst sphere should carry victim burstColor');
+    });
+
+    test('Minimum worm count is always maintained via automatic bot respawning at length 5', () => {
+      const sim = new Simulation({ levelNumber: 1, playerCount: 1 });
+      const minW = sim.level.minWorms;
+      // Break all bots
+      for (const w of sim.worms) {
+        if (!w.isPlayer) w.alive = false;
+      }
+      sim.step(0.016);
+      const living = sim.getLivingWorms();
+      assert(living.length >= minW, `Expected >= ${minW} living worms, got ${living.length}`);
+      for (const w of living) {
+        if (!w.isPlayer) assert(w.length === 5, `Respawned bot should start at length 5, got ${w.length}`);
+      }
+    });
+
+    test('2P mode automatically respawns defeated player at length 5 after cooldown', () => {
+      const sim = new Simulation({ levelNumber: 1, playerCount: 2 });
+      const p1 = sim.players[0];
+      const p2 = sim.players[1];
+      p1.grow(6); // len 11
+      p1.spawnShieldTimer = 0;
+      p2.spawnShieldTimer = 0;
+      p2.x = p1.x;
+      p2.z = p1.z;
+      sim._processClashes();
+      assert(!p2.alive, 'P2 should be broken by bigger P1');
+      assert(sim.status === 'playing', '2P game should continue when one player dies');
+      assert(p2.respawnTimer > 0, 'P2 should have respawn timer');
+
+      const steps = Math.ceil((PLAYER_RESPAWN_DELAY + 0.2) / 0.05);
+      for (let i = 0; i < steps; i++) {
+        sim.step(0.05);
+      }
+      assert(p2.alive, 'P2 should have automatically respawned');
+      assert(p2.length === 5, `Respawned P2 should start at length 5, got ${p2.length}`);
+    });
+
+    test('Time-up Queen Clash passes when length >= queenLength and fails when below', () => {
+      // Pass case
+      const simPass = new Simulation({ levelNumber: 1, playerCount: 1 });
+      simPass.players[0].grow(10); // length 15 === Level 1 Queen 15
+      simPass.timeRemaining = 0.01;
+      simPass.step(0.02);
+      const passEvents = simPass.consumeEvents().filter((e) => e.type === 'queenClash');
+      assert(simPass.status === 'queen_clash', 'Status should be queen_clash');
+      assert(passEvents.length === 1 && passEvents[0].passed === true, 'Should pass Queen Clash at length 15');
+
+      // Fail case
+      const simFail = new Simulation({ levelNumber: 1, playerCount: 1 });
+      simFail.players[0].grow(5); // length 10 < Level 1 Queen 15
+      simFail.timeRemaining = 0.01;
+      simFail.step(0.02);
+      const failEvents = simFail.consumeEvents().filter((e) => e.type === 'queenClash');
+      assert(failEvents.length === 1 && failEvents[0].passed === false, 'Should fail Queen Clash at length 10');
+    });
+
+    summaryEl.textContent = `Tests completed: ${passed} passed, ${failed} failed`;
+    summaryEl.className = failed === 0 ? 'pass' : 'fail';
+    window.__TEST_RESULTS__ = { passed, failed };
+  </script>
+</body>
+</html>
